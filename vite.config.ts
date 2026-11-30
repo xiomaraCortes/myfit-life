@@ -1,0 +1,3 @@
+import { defineConfig } from 'vite';
+import { VitePWA } from 'vite-plugin-pwa';
+export default defineConfig({base:'/myfit-life/',plugins:[VitePWA({registerType:'autoUpdate',manifest:{name:'MyFit Life',short_name:'MyFit',start_url:'/myfit-life/',display:'standalone',theme_color:'#f9e4ef',background_color:'#fff8fb',icons:[{src:'icon.svg',sizes:'any',type:'image/svg+xml',purpose:'any'}]},workbox:{globPatterns:['**/*.{js,css,html,svg}']}})]});
