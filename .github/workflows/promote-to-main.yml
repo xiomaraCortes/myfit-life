@@ -1,0 +1,41 @@
+name: Promote MyFit Life
+on:
+  workflow_run:
+    workflows: [Build]
+    types: [completed]
+    branches: [develop]
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+  checks: read
+concurrency:
+  group: promote-myfit-main
+  cancel-in-progress: false
+jobs:
+  promote:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      VALIDATED_SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - name: Verify and promote exact tested commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          current=$(gh api "repos/$REPO/git/ref/heads/develop" --jq .object.sha)
+          if [[ "$current" != "$VALIDATED_SHA" ]]; then
+            echo "Stale build; skipping promotion."
+            exit 0
+          fi
+          ahead=$(gh api "repos/$REPO/compare/main...$VALIDATED_SHA" --jq .ahead_by)
+          if [[ "$ahead" == 0 ]]; then exit 0; fi
+          pr=$(gh pr list --repo "$REPO" --head develop --base main --state open --json number --jq '.[0].number // empty')
+          if [[ -z "$pr" ]]; then
+            gh pr create --repo "$REPO" --head develop --base main --title "Promote validated develop" --body "Build and browser tests passed for $VALIDATED_SHA."
+            pr=$(gh pr list --repo "$REPO" --head develop --base main --state open --json number --jq '.[0].number')
+          fi
+          gh pr merge "$pr" --repo "$REPO" --merge --match-head-commit "$VALIDATED_SHA"
+          gh workflow run pages.yml --repo "$REPO" --ref main
