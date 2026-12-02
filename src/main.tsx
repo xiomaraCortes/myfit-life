@@ -3,8 +3,34 @@ import {createRoot} from 'react-dom/client';
 import {db,type Entry} from './db';
 import './style.css';
 const days=['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
-const plans=['Aerologic','Descanso','Descanso','Glúteos','Aerologic','Tren superior','Descanso'];
-const exercises:Record<number,[string,number,string][]>= {3:[['Hip thrust',4,'8–10'],['Sentadilla',3,'10'],['Peso muerto rumano',3,'10'],['Abducción',3,'15']],5:[['Jalón al pecho',3,'12'],['Remo',3,'12'],['Press de pecho',3,'10'],['Elevaciones laterales',2,'15']]};
+const plans=['Tren superior y abdomen','Descanso','Descanso','Glúteos y femoral','Aerologic','Cuádriceps y glúteos','Descanso'];
+type Exercise={name:string; key?:string; count:number; target:string; rest:string; seconds?:boolean; perSide?:boolean; optional?:boolean};
+const exercises:Record<number,Exercise[]>={
+  0:[
+    {name:'Jalón frontal al pecho',key:'Jalón al pecho',count:3,target:'8–12',rest:'2–3 min'},
+    {name:'Press inclinado con mancuernas',count:3,target:'8–12',rest:'2–3 min'},
+    {name:'Remo bajo en polea',key:'Remo',count:3,target:'10–12',rest:'2–3 min'},
+    {name:'Elevaciones laterales',count:2,target:'12–15',rest:'60–90 s'},
+    {name:'Plancha lateral',count:2,target:'20–35',rest:'60–90 s',seconds:true,perSide:true},
+    {name:'Curl de bíceps',count:2,target:'10–15',rest:'60–90 s',optional:true},
+    {name:'Pushdown de tríceps',count:2,target:'10–15',rest:'60–90 s',optional:true},
+  ],
+  3:[
+    {name:'Hip thrust',count:3,target:'8–12',rest:'2–3 min'},
+    {name:'Peso muerto rumano con mancuernas',key:'Peso muerto rumano',count:3,target:'8–10',rest:'2–3 min'},
+    {name:'Curl femoral sentado o acostado',count:3,target:'10–15',rest:'60–90 s'},
+    {name:'Abducción en máquina',key:'Abducción',count:2,target:'12–20',rest:'60–90 s'},
+  ],
+  5:[
+    {name:'Sentadilla péndulo',count:3,target:'8–12',rest:'2–3 min'},
+    {name:'Sentadilla búlgara',count:2,target:'8–10',rest:'2–3 min',perSide:true},
+    {name:'Prensa inclinada',count:2,target:'10–12',rest:'2–3 min'},
+    {name:'Extensión de cuádriceps',count:2,target:'12–15',rest:'60–90 s'},
+    {name:'Plancha frontal',count:2,target:'25–45',rest:'60–90 s',seconds:true},
+    {name:'Elevación de talones',count:2,target:'12–15',rest:'60–90 s',optional:true},
+  ],
+};
+const exerciseLabel=Object.fromEntries(Object.values(exercises).flat().map(e=>[e.key??e.name,e.name]));
 function Icon({name}:{name:string}){const paths:Record<string,string>={heart:'M3 12h4l3-6 4 12 3-6h4 M3 10C-1 2 8 0 12 6 16 0 25 2 21 10 M4 15l8 7 8-7',home:'M3 10l9-7 9 7v11h-6v-7H9v7H3z',gym:'M2 9v6m4-9v12m12-12v12m4-9v6M6 12h12',food:'M3 12h18c0 6-4 9-9 9s-9-3-9-9z M12 12V5m0 3C4 8 4 1 12 5c8-4 8 3 0 3',chart:'M4 21V14h4v7z M10 21V9h4v12z M16 21V3h4v18z',music:'M3 15v-3a9 9 0 0118 0v3 M3 13h4v8H3z M17 13h4v8h-4z',rest:'M20 16A9 9 0 018 4a9 9 0 1012 12z',target:'M12 2a10 10 0 100 20 10 10 0 000-20 M12 7a5 5 0 100 10 5 5 0 000-10 M12 12l8-8',scale:'M4 3h16v18H4z M8 7h8l-4 5z'};return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]??paths.gym}/></svg>}
 function ClayIcon({name}:{name:string}){
 const id=React.useId();
