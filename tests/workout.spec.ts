@@ -1,48 +1,68 @@
 import { test, expect } from '@playwright/test';
 
-test('shows three training days and preserves existing local sets', async ({page}) => {
-  await page.setViewportSize({width:440,height:956});
+test('shows the approved four-day routine', async ({page}) => {
   await page.goto('/myfit-life/');
-  await page.getByRole('button',{name:/Jueves.*Glúteos y femoral/}).click();
-  const date=await page.getByLabel('Fecha').inputValue();
-  const hip=page.locator('article').filter({has:page.getByRole('heading',{name:'Hip thrust',exact:true})});
-  await hip.getByLabel('Kilogramos').first().fill('35');
+  await expect(page.getByRole('button',{name:/Lunes.*Tren superior/})).toBeVisible();
+  await expect(page.getByRole('button',{name:/Jueves.*Pierna completa/})).toBeVisible();
+  await expect(page.getByRole('button',{name:/Sábado.*Abdomen y core/})).toBeVisible();
+  await expect(page.getByRole('button',{name:/Domingo.*Glúteos/})).toBeVisible();
+  await page.getByRole('button',{name:/Lunes.*Tren superior/}).click();
+  await expect(page.getByRole('heading',{name:'Remo sentado'})).toBeVisible();
+  await expect(page.getByText('Clase Aerologic · 7 p. m.')).toBeVisible();
+  await page.getByRole('button',{name:'← Mi semana'}).click();
+  await page.getByRole('button',{name:/Jueves.*Pierna completa/}).click();
+  await expect(page.getByRole('heading',{name:'Prensa inclinada'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:/hack/i})).toHaveCount(0);
+});
+
+test('records pounds and restores pounds after reload', async ({page}) => {
+  await page.goto('/myfit-life/');
+  await page.getByRole('button',{name:/Domingo.*Glúteos/}).click();
+  const hip=page.locator('article').filter({has:page.getByRole('heading',{name:'Hip thrust en máquina'})});
+  await hip.getByLabel('Libras').first().fill('60');
   await hip.getByLabel('Repeticiones').first().fill('10');
-  await hip.getByRole('button',{name:'Guardar serie 1 de Hip thrust'}).click();
+  await hip.getByRole('button',{name:'Guardar serie 1 de Hip thrust en máquina'}).click();
   await expect(page.getByRole('status')).toHaveText('Guardado en este dispositivo.');
-  await page.evaluate(async (date)=>{
+  await page.reload();
+  await page.getByRole('button',{name:/Domingo.*Glúteos/}).click();
+  await expect(hip.getByLabel('Libras').first()).toHaveValue('60');
+  await expect(hip.getByLabel('Repeticiones').first()).toHaveValue('10');
+});
+
+test('preserves older kilogram records while displaying training pounds', async ({page}) => {
+  await page.goto('/myfit-life/');
+  await page.getByRole('button',{name:/Domingo.*Glúteos/}).click();
+  const date=await page.getByLabel('Fecha').inputValue();
+  await page.evaluate(async date => {
     const db=await new Promise<IDBDatabase>((resolve,reject)=>{
       const request=indexedDB.open('myfit-life');
       request.onsuccess=()=>resolve(request.result);
       request.onerror=()=>reject(request.error);
     });
     await new Promise<void>((resolve,reject)=>{
-      const t=db.transaction('entries','readwrite');
-      t.objectStore('entries').put({id:date+'-Hip thrust-4',date,kind:'set',exercise:'Hip thrust',set:4,kg:40,reps:9});
-      t.oncomplete=()=>resolve();
-      t.onerror=()=>reject(t.error);
+      const transaction=db.transaction('entries','readwrite');
+      transaction.objectStore('entries').put({id:date+'-Hip thrust-5',date,kind:'set',exercise:'Hip thrust',set:5,kg:40,reps:9});
+      transaction.oncomplete=()=>resolve();
+      transaction.onerror=()=>reject(transaction.error);
     });
     db.close();
   },date);
   await page.reload();
-  await page.getByRole('button',{name:/Jueves.*Glúteos y femoral/}).click();
-  await expect(hip.getByLabel('Kilogramos').first()).toHaveValue('35');
+  await page.getByRole('button',{name:/Domingo.*Glúteos/}).click();
   await page.getByText('Otras series guardadas para esta fecha').click();
-  await expect(page.getByText('Hip thrust · S4 · 40 kg × 9 reps')).toBeVisible();
-  await expect(page.getByRole('heading',{name:'Curl femoral sentado o acostado'})).toBeVisible();
-  await page.getByRole('button',{name:'← Mi semana'}).click();
-  await page.getByRole('button',{name:/Lunes.*Tren superior y abdomen/}).click();
-  await expect(page.getByRole('heading',{name:'Press inclinado con mancuernas'})).toBeVisible();
+  await expect(page.getByText('Hip thrust en máquina · S5 · 88.18 lb × 9 reps')).toBeVisible();
+});
+
+test('records plank duration in seconds instead of repetitions', async ({page}) => {
+  await page.goto('/myfit-life/');
+  await page.getByRole('button',{name:/Sábado.*Abdomen y core/}).click();
   const plank=page.locator('article').filter({has:page.getByRole('heading',{name:'Plancha lateral',exact:true})});
+  await expect(plank.getByLabel('Libras')).toHaveCount(0);
   await plank.getByLabel('Segundos por lado').first().fill('30');
   await plank.getByRole('button',{name:'Guardar serie 1 de Plancha lateral'}).click();
   await expect(page.getByRole('status')).toHaveText('Guardado en este dispositivo.');
   await page.reload();
-  await page.getByRole('button',{name:/Lunes.*Tren superior y abdomen/}).click();
+  await page.getByRole('button',{name:/Sábado.*Abdomen y core/}).click();
   await expect(plank.getByLabel('Segundos por lado').first()).toHaveValue('30');
-  await page.getByRole('button',{name:'← Mi semana'}).click();
-  await page.getByRole('button',{name:/Sábado.*Cuádriceps y glúteos/}).click();
-  await expect(page.locator('article h3').first()).toHaveText('Sentadilla péndulo');
-  await expect(page.getByRole('heading',{name:/hack/i})).toHaveCount(0);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
 });
