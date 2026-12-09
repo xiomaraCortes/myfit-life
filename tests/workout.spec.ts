@@ -18,7 +18,7 @@ test('shows the approved four-day routine', async ({page}) => {
 test('records pounds and restores pounds after reload', async ({page}) => {
   await page.goto('/myfit-life/');
   await page.getByRole('button',{name:/Domingo.*Glúteos/}).click();
-  const hip=page.locator('article').filter({has:page.getByRole('heading',{name:'Hip thrust en máquina'}});
+  const hip=page.locator('article').filter({has:page.getByRole('heading',{name:'Hip thrust en máquina'});
   await hip.getByLabel('Libras').first().fill('60');
   await hip.getByLabel('Repeticiones').first().fill('10');
   await hip.getByRole('button',{name:'Guardar serie 1 de Hip thrust en máquina'}).click();
