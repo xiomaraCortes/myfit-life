@@ -3,8 +3,43 @@ import {createRoot} from 'react-dom/client';
 import {db,type Entry} from './db';
 import './style.css';
 const days=['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
-const plans=["Tren superior","Descanso","Descanso","Pierna completa","Aerologic opcional","Abdomen y core","Glúteos"];
-const exercises:Record<number,[string,number,string][]>={"0":[["Remo sentado",4,"12"],["Jalón al pecho",4,"12"],["Press de hombro",3,"12–15"],["Tríceps en polea",3,"12–15"],["Curl de bíceps",3,"12"],["Press de pecho",3,"12"]],"3":[["Prensa inclinada",4,"12"],["Peso muerto rumano",3,"10"],["Extensión de cuádriceps",3,"12"],["Curl femoral",3,"12"],["Sentadilla búlgara",3,"10 por lado"],["Elevación de pantorrillas",3,"15"]],"5":[["Crunch en polea",3,"15"],["Elevación de rodillas",3,"12"],["Crunch inverso",3,"15"],["Plancha abdominal",3,"30–45"],["Plancha lateral",3,"30 por lado"],["Dead bug",3,"10 por lado"]],"6":[["Hip thrust en máquina",4,"10"],["Patada de glúteo en polea",3,"12 por lado"],["Abducción en máquina",3,"15–20"],["Step up",3,"10 por lado"],["Extensión lumbar enfocada en glúteos",2,"12"]]};
+const LB_TO_KG=0.45359237;
+const plans=['Tren superior','Descanso','Descanso','Pierna completa','Aerologic opcional','Abdomen y core','Glúteos'];
+type Exercise={name:string; key?:string; count:number; target:string; rest:string; seconds?:boolean; perSide?:boolean; optional?:boolean};
+const exercises:Record<number,Exercise[]>={
+  0:[
+    {name:'Remo sentado',key:'Remo',count:4,target:'12',rest:'90–120 s'},
+    {name:'Jalón al pecho',count:4,target:'12',rest:'90–120 s'},
+    {name:'Press de hombro',count:3,target:'12–15',rest:'90–120 s'},
+    {name:'Tríceps en polea',key:'Pushdown de tríceps',count:3,target:'12–15',rest:'90–120 s'},
+    {name:'Curl de bíceps',count:3,target:'12',rest:'90–120 s'},
+    {name:'Press de pecho',count:3,target:'12',rest:'90–120 s'},
+  ],
+  3:[
+    {name:'Prensa inclinada',count:4,target:'12',rest:'90–120 s'},
+    {name:'Peso muerto rumano',count:3,target:'10',rest:'90–120 s'},
+    {name:'Extensión de cuádriceps',count:3,target:'12',rest:'90–120 s'},
+    {name:'Curl femoral',key:'Curl femoral sentado o acostado',count:3,target:'12',rest:'90–120 s'},
+    {name:'Sentadilla búlgara',count:3,target:'10',rest:'90–120 s',perSide:true},
+    {name:'Elevación de pantorrillas',key:'Elevación de talones',count:3,target:'15',rest:'90–120 s'},
+  ],
+  5:[
+    {name:'Crunch en polea',count:3,target:'15',rest:'60–90 s'},
+    {name:'Elevación de rodillas',count:3,target:'12',rest:'60–90 s'},
+    {name:'Crunch inverso',count:3,target:'15',rest:'60–90 s'},
+    {name:'Plancha abdominal',count:3,target:'30–45',rest:'60–90 s',seconds:true},
+    {name:'Plancha lateral',count:3,target:'30',rest:'60–90 s',seconds:true,perSide:true},
+    {name:'Dead bug',count:3,target:'10',rest:'60–90 s',perSide:true},
+  ],
+  6:[
+    {name:'Hip thrust en máquina',key:'Hip thrust',count:4,target:'10',rest:'90–120 s'},
+    {name:'Patada de glúteo en polea',count:3,target:'12',rest:'60–90 s',perSide:true},
+    {name:'Abducción en máquina',key:'Abducción',count:3,target:'15–20',rest:'60–90 s'},
+    {name:'Step up',count:3,target:'10',rest:'90–120 s',perSide:true},
+    {name:'Extensión lumbar enfocada en glúteos',count:2,target:'12',rest:'60–90 s'},
+  ],
+};
+const exerciseLabel=Object.fromEntries(Object.values(exercises).flat().map(e=>[e.key??e.name,e.name]));
 function Icon({name}:{name:string}){const paths:Record<string,string>={heart:'M3 12h4l3-6 4 12 3-6h4 M3 10C-1 2 8 0 12 6 16 0 25 2 21 10 M4 15l8 7 8-7',home:'M3 10l9-7 9 7v11h-6v-7H9v7H3z',gym:'M2 9v6m4-9v12m12-12v12m4-9v6M6 12h12',food:'M3 12h18c0 6-4 9-9 9s-9-3-9-9z M12 12V5m0 3C4 8 4 1 12 5c8-4 8 3 0 3',chart:'M4 21V14h4v7z M10 21V9h4v12z M16 21V3h4v18z',music:'M3 15v-3a9 9 0 0118 0v3 M3 13h4v8H3z M17 13h4v8h-4z',rest:'M20 16A9 9 0 018 4a9 9 0 1012 12z',target:'M12 2a10 10 0 100 20 10 10 0 000-20 M12 7a5 5 0 100 10 5 5 0 000-10 M12 12l8-8',scale:'M4 3h16v18H4z M8 7h8l-4 5z'};return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]??paths.gym}/></svg>}
 function ClayIcon({name}:{name:string}){
 const id=React.useId();
@@ -33,5 +68,34 @@ const refresh=async()=>{setEntries(await db.entries.toArray());};
 useEffect(()=>{void refresh().catch(()=>setError('No se pudo leer el almacenamiento.'))},[]);
 async function save(e:Entry){try{await db.entries.put(e);await refresh();setError('Guardado en este dispositivo.');}catch{setError('No se pudo guardar. Intenta nuevamente.');}}
 function exportData(){const url=URL.createObjectURL(new Blob([JSON.stringify(entries,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='myfit-backup.json';a.click();URL.revokeObjectURL(url);}
-return <main><header className="hero"><div className="brand"><Icon name="heart"/><h1>MyFit <em>Life</em></h1></div><p>Construyendo mi mejor versión</p>{page===-1&&<div className="welcome-gif-card"><img className="welcome-banner" src={`${import.meta.env.BASE_URL}${encodeURIComponent("Animación MyFit Life en nueve gestos.gif")}`} alt="MyFit Life — Cada pequeño esfuerzo te acerca a tu objetivo." width={508} height={337}/></div>}</header>{page===-1?<><section className="dashboard"><button className="metric" onClick={()=>navigate(7)}><ClayIcon name="scale"/><small>Peso actual</small><strong>{latest===undefined?'—':latest.toFixed(2)+' kg'}</strong>{weights.length>1&&<small>{(latest!-initial!).toFixed(2)} kg desde el inicio</small>}</button><button className="metric" onClick={()=>navigate(7)}><ClayIcon name="target"/><small>Mi objetivo</small><strong>{target>0?target+' kg':'—'}</strong></button><button className="ring" onClick={()=>navigate(7)} style={{background:'conic-gradient(#a044b5 '+progress+'%, #e5cef3 0)'}}><span><strong>{progress.toFixed(1)}%</strong><small>de avance</small></span></button></section><h2>Mi semana</h2><section className="grid">{days.map((d,i)=><button key={d} onClick={()=>{setPage(i);setError('')}}><span className="tile-icon"><ClayIcon name={['gym','rest','rest','gym','music','gym','gym'][i]}/></span><strong>{d}</strong><small>{plans[i]}</small></button>)}<button onClick={()=>setPage(7)}><span className="tile-icon"><ClayIcon name="chart"/></span>Progreso</button><button onClick={()=>setPage(8)}><span className="tile-icon"><ClayIcon name="food"/></span>Comidas</button></section></>:<><button onClick={()=>{setPage(-1);setError('')}}>← Mi semana</button><h2>{page===7?'Mi progreso':page===8?'Comidas':days[page]}</h2><label>Fecha <input type="date" value={date} onChange={e=>setDate(e.target.value)}/></label>{page===7?<><form onSubmit={e=>{e.preventDefault();const value=String(new FormData(e.currentTarget).get('goal'));if(Number(value)>0){localStorage.setItem('myfit-goal',value);setGoal(value);}}}><label>Mi objetivo (kg)<input name="goal" type="number" min="1" max="500" step=".01" defaultValue={goal} required/></label><button>Guardar objetivo</button></form><form onSubmit={e=>{e.preventDefault();const kg=Number(new FormData(e.currentTarget).get('kg'));if(kg>0&&date)void save({id:'weight-'+date,date,kind:'weight',kg});}}><label>Peso corporal (kg)<input name="kg" type="number" min="1" max="500" step=".01" required/></label><button>Guardar peso</button></form>{entries.filter(e=>e.kind==='weight').sort((a,b)=>b.date.localeCompare(a.date)).map(e=><p key={e.id}>{e.date} · {e.kg} kg</p>)}<button onClick={exportData}>Exportar respaldo JSON</button></>:page===8?<p>Planificación de comidas: próxima iteración.</p>:<><h3>{plans[page]}</h3>{(exercises[page]??[]).map(([name,count,target])=><article key={name}><h3>{name}</h3><p>{count} × {target} {name.startsWith('Plancha')?'segundos':'reps'} · descanso 90–120 s</p>{Array.from({length:count},(_,i)=>{const id=date+'-'+name+'-'+(i+1);const prev=entries.find(e=>e.id===id);return <form key={id} className="set" onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);if(date)void save({id,date,kind:'set',exercise:name,set:i+1,kg:name.startsWith('Plancha')?0:Number(f.get('lb'))*0.45359237,...(name.startsWith('Plancha')?{seconds:Number(f.get('seconds'))}:{reps:Number(f.get('reps'))})});}}><span>S{i+1}</span>{name.startsWith('Plancha')?<input aria-label="Segundos" name="seconds" type="number" min="1" max="3600" placeholder="seg" defaultValue={prev?.seconds} required/>:<><input aria-label="Libras" name="lb" type="number" min="0" step="any" placeholder="lb" defaultValue={prev?Number((prev.kg/0.45359237).toFixed(2)):undefined} required/><input aria-label="Repeticiones" name="reps" type="number" min="1" max="100" placeholder="reps" defaultValue={prev?.reps} required/></>}<button>✓</button></form>})}</article>)}{[0,4,5].includes(page)&&<p>Clase Aerologic · {page===5?'11 am':'7 pm'}{page!==0?' · Opcional':''}</p>}</>}</>}<p role="status">{error}</p><footer>Datos locales · Sin sincronización en nube todavía<br/><small>MyFit Life v0.3.2 · Banner animado</small></footer><nav className="bottom-nav" aria-label="Navegación principal">{([[-1,'home','Inicio'],[3,'gym','Entrenar'],[8,'food','Comidas'],[7,'chart','Progreso']] as const).map(([p,icon,label])=><button key={p} aria-current={(p===3?page>=0&&page<=6:page===p)?'page':undefined} onClick={()=>navigate(p===3?((new Date().getDay()+6)%7):p)}><span><ClayIcon name={icon}/></span>{label}</button>)}</nav></main>}
+const dayExercises=exercises[page]??[];
+const scheduledIds=new Set(dayExercises.flatMap(e=>Array.from({length:e.count},(_,i)=>date+'-'+(e.key??e.name)+'-'+(i+1))));
+const previousSets=entries.filter(e=>e.kind==='set'&&e.date===date&&!scheduledIds.has(e.id));
+return <main><header className="hero"><div className="brand"><Icon name="heart"/><h1>MyFit <em>Life</em></h1></div><p>Construyendo mi mejor versión</p>{page===-1&&<div className="welcome-gif-card"><img className="welcome-banner" src={`${import.meta.env.BASE_URL}${encodeURIComponent("Animación MyFit Life en nueve gestos.gif")}`} alt="MyFit Life — Cada pequeño esfuerzo te acerca a tu objetivo." width={508} height={337}/></div>}</header>{page===-1?<><section className="dashboard"><button className="metric" onClick={()=>navigate(7)}><ClayIcon name="scale"/><small>Peso actual</small><strong>{latest===undefined?'—':latest.toFixed(2)+' kg'}</strong>{weights.length>1&&<small>{(latest!-initial!).toFixed(2)} kg desde el inicio</small>}</button><button className="metric" onClick={()=>navigate(7)}><ClayIcon name="target"/><small>Mi objetivo</small><strong>{target>0?target+' kg':'—'}</strong></button><button className="ring" onClick={()=>navigate(7)} style={{background:'conic-gradient(#a044b5 '+progress+'%, #e5cef3 0)'}}><span><strong>{progress.toFixed(1)}%</strong><small>de avance</small></span></button></section><h2>Mi semana</h2><section className="grid">{days.map((d,i)=><button key={d} onClick={()=>{setPage(i);setError('')}}><span className="tile-icon"><ClayIcon name={['gym','rest','rest','gym','music','gym','gym'][i]}/></span><strong>{d}</strong><small>{plans[i]}</small></button>)}<button onClick={()=>setPage(7)}><span className="tile-icon"><ClayIcon name="chart"/></span>Progreso</button><button onClick={()=>setPage(8)}><span className="tile-icon"><ClayIcon name="food"/></span>Comidas</button></section></>:<><button onClick={()=>{setPage(-1);setError('')}}>← Mi semana</button><h2>{page===7?'Mi progreso':page===8?'Comidas':days[page]}</h2><label>Fecha <input type="date" value={date} onChange={e=>setDate(e.target.value)}/></label>{page===7?<><form onSubmit={e=>{e.preventDefault();const value=String(new FormData(e.currentTarget).get('goal'));if(Number(value)>0){localStorage.setItem('myfit-goal',value);setGoal(value);}}}><label>Mi objetivo (kg)<input name="goal" type="number" min="1" max="500" step=".01" defaultValue={goal} required/></label><button>Guardar objetivo</button></form><form onSubmit={e=>{e.preventDefault();const kg=Number(new FormData(e.currentTarget).get('kg'));if(kg>0&&date)void save({id:'weight-'+date,date,kind:'weight',kg});}}><label>Peso corporal (kg)<input name="kg" type="number" min="1" max="500" step=".01" required/></label><button>Guardar peso</button></form>{entries.filter(e=>e.kind==='weight').sort((a,b)=>b.date.localeCompare(a.date)).map(e=><p key={e.id}>{e.date} · {e.kg} kg</p>)}<button onClick={exportData}>Exportar respaldo JSON</button></>:page===8?<p>Planificación de comidas: próxima iteración.</p>:<><h3>{plans[page]}</h3>
+{page===0&&<p>Clase Aerologic · 7 p. m.</p>}
+{page===4&&<p>Clase Aerologic opcional · 7 p. m.</p>}
+{page===5&&<p>Aerologic opcional · 11 a. m. Si tomas la clase, ajusta el volumen del entrenamiento según tu recuperación.</p>}
+{dayExercises.length>0&&<p>Calienta antes de empezar y usa una carga que te deje 2–3 repeticiones en reserva.</p>}
+{dayExercises.map(({name,key,count,target,rest,seconds,perSide,optional})=><article key={name}>
+  <h3>{name}</h3>
+  <p>{count} × {target} {seconds?'s':'reps'}{perSide?' por lado':''} · descanso {rest}{optional?' · opcional':''}</p>
+  {Array.from({length:count},(_,i)=>{
+    const exercise=key??name;
+    const id=date+'-'+exercise+'-'+(i+1);
+    const prev=entries.find(e=>e.id===id);
+    return <form key={id} className="set" onSubmit={event=>{
+      event.preventDefault();
+      const f=new FormData(event.currentTarget);
+      if(!date)return;
+      const entry={id,date,kind:'set' as const,exercise,set:i+1,kg:seconds?0:Number(f.get('lb'))*LB_TO_KG};
+      void save(seconds?{...entry,seconds:Number(f.get('seconds'))}:{...entry,reps:Number(f.get('reps'))});
+    }}>
+      <span>S{i+1}</span>
+      {seconds?<span aria-hidden="true"/>:<input aria-label="Libras" name="lb" type="number" min="0" step="any" placeholder="lb" defaultValue={prev?Number((prev.kg/LB_TO_KG).toFixed(2)):undefined} required/>}
+      {seconds?<input aria-label={perSide?'Segundos por lado':'Segundos'} name="seconds" type="number" min="1" max="600" placeholder="s" defaultValue={prev?.seconds} required/>:<input aria-label={perSide?'Repeticiones por lado':'Repeticiones'} name="reps" type="number" min="1" max="100" placeholder="reps" defaultValue={prev?.reps} required/>}
+      <button aria-label={'Guardar serie '+(i+1)+' de '+name}>✓</button>
+    </form>
+  })}
+</article>)}
+{previousSets.length>0&&<details><summary>Otras series guardadas para esta fecha</summary><ul>{previousSets.map(e=><li key={e.id}>{exerciseLabel[e.exercise??'']??e.exercise} · S{e.set} · {e.seconds===undefined?Number((e.kg/LB_TO_KG).toFixed(2))+' lb × '+e.reps+' reps':e.seconds+' s'}</li>)}</ul></details>}</>}</>}<p role="status">{error}</p><footer>Datos locales · Sin sincronización en nube todavía<br/><small>MyFit Life v0.3.4 · Rutina semanal</small></footer><nav className="bottom-nav" aria-label="Navegación principal">{([[-1,'home','Inicio'],[3,'gym','Entrenar'],[8,'food','Comidas'],[7,'chart','Progreso']] as const).map(([p,icon,label])=><button key={p} aria-current={(p===3?page>=0&&page<=6:page===p)?'page':undefined} onClick={()=>navigate(p===3?((new Date().getDay()+6)%7):p)}><span><ClayIcon name={icon}/></span>{label}</button>)}</nav></main>}
 createRoot(document.getElementById('root')!).render(<App/>);
