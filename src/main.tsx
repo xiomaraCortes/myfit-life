@@ -87,12 +87,29 @@ async function save(e:Entry){try{await db.entries.put(e);await refresh();setErro
 function exportData(){const url=URL.createObjectURL(new Blob([JSON.stringify(entries,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='myfit-backup.json';a.click();URL.revokeObjectURL(url);}
 const dayExercises=exercises[page]??[];
 const scheduledIds=new Set(dayExercises.flatMap(e=>Array.from({length:e.count},(_,i)=>date+'-'+(e.key??e.name)+'-'+(i+1))));
+const [dirty,setDirty]=useState<Record<string,boolean>>({});
+const completed=entries.filter(e=>scheduledIds.has(e.id)&&!dirty[e.id]).length;
+function readSet(form:HTMLFormElement):Entry|null{
+ if(!form.checkValidity()||!date)return null;
+ const f=new FormData(form),exercise=form.dataset.exercise!,id=form.dataset.id!,set=Number(form.dataset.set);
+ return {id,date,kind:'set',exercise,set,kg:f.has('seconds')?0:Number(f.get('lb'))*LB_TO_KG,...(f.has('seconds')?{seconds:Number(f.get('seconds'))}:{reps:Number(f.get('reps'))})};
+}
+async function saveSeries(form:HTMLFormElement){
+ const e=readSet(form);if(!e)return;
+ try{await db.entries.put(e);await refresh();setDirty(old=>({...old,[e.id]:false}));setError('Serie guardada en este dispositivo.');}catch{setError('No se pudo guardar la serie.');}
+}
+async function saveDay(){
+ const forms=Array.from(document.querySelectorAll<HTMLFormElement>('form.set[data-id]'));
+ const valid=forms.map(readSet).filter((e):e is Entry=>e!==null);
+ if(!valid.length){setError('Completa al menos una serie válida.');return;}
+ try{await db.entries.bulkPut(valid);await refresh();setDirty(old=>({...old,...Object.fromEntries(valid.map(e=>[e.id,false]))}));setError('Entrenamiento guardado: '+valid.length+' de '+scheduledIds.size+' series. Puedes continuar después.');}catch{setError('No se pudo guardar el entrenamiento. Intenta nuevamente.');}
+}
 const previousSets=entries.filter(e=>e.kind==='set'&&e.date===date&&!scheduledIds.has(e.id));
 return <main><header className="hero"><div className="brand"><Icon name="heart"/><h1>MyFit <em>Life</em></h1></div><p>Construyendo mi mejor versión</p>{page===-1&&<div className="welcome-gif-card"><img className="welcome-banner" src={`${import.meta.env.BASE_URL}${encodeURIComponent("Animación MyFit Life en nueve gestos.gif")}`} alt="MyFit Life — Cada pequeño esfuerzo te acerca a tu objetivo." width={508} height={337}/></div>}</header>{page===-1?<><section className="dashboard"><button className="metric" onClick={()=>navigate(7)}><ClayIcon name="scale"/><small>Peso actual</small><strong>{latest===undefined?'—':latest.toFixed(2)+' kg'}</strong>{weights.length>1&&<small>{(latest!-initial!).toFixed(2)} kg desde el inicio</small>}</button><button className="metric" onClick={()=>navigate(7)}><ClayIcon name="target"/><small>Mi objetivo</small><strong>{target>0?target+' kg':'—'}</strong></button><button className="ring" onClick={()=>navigate(7)} style={{background:'conic-gradient(#a044b5 '+progress+'%, #e5cef3 0)'}}><span><strong>{progress.toFixed(1)}%</strong><small>de avance</small></span></button></section><h2>Mi semana</h2><section className="grid">{days.map((d,i)=><button key={d} onClick={()=>{setPage(i);setError('')}}><span className="tile-icon"><ClayIcon name={['gym','rest','rest','gym','music','gym','gym'][i]}/></span><strong>{d}</strong><small>{plans[i]}</small></button>)}<button onClick={()=>setPage(7)}><span className="tile-icon"><ClayIcon name="chart"/></span>Progreso</button><button onClick={()=>setPage(8)}><span className="tile-icon"><ClayIcon name="food"/></span>Comidas</button></section></>:<><button onClick={()=>{setPage(-1);setError('')}}>← Mi semana</button><h2>{page===7?'Mi progreso':page===8?'Comidas':days[page]}</h2><label>Fecha <input type="date" value={date} onChange={e=>setDate(e.target.value)}/></label>{page===7?<><WorkoutProgress entries={entries}/><h3>Peso corporal</h3><form onSubmit={e=>{e.preventDefault();const value=String(new FormData(e.currentTarget).get('goal'));if(Number(value)>0){localStorage.setItem('myfit-goal',value);setGoal(value);}}}><label>Mi objetivo (kg)<input name="goal" type="number" min="1" max="500" step=".01" defaultValue={goal} required/></label><button>Guardar objetivo</button></form><form onSubmit={e=>{e.preventDefault();const kg=Number(new FormData(e.currentTarget).get('kg'));if(kg>0&&date)void save({id:'weight-'+date,date,kind:'weight',kg});}}><label>Peso corporal (kg)<input name="kg" type="number" min="1" max="500" step=".01" required/></label><button>Guardar peso</button></form>{entries.filter(e=>e.kind==='weight').sort((a,b)=>b.date.localeCompare(a.date)).map(e=><p key={e.id}>{e.date} · {e.kg} kg</p>)}<button onClick={exportData}>Exportar respaldo JSON</button></>:page===8?<p>Planificación de comidas: próxima iteración.</p>:<><h3>{plans[page]}</h3>
 {page===0&&<p>Clase Aerologic · 7 p. m.</p>}
 {page===4&&<p>Clase Aerologic opcional · 7 p. m.</p>}
 {page===5&&<p>Aerologic opcional · 11 a. m. Si tomas la clase, ajusta el volumen del entrenamiento según tu recuperación.</p>}
-{dayExercises.length>0&&<p>Calienta antes de empezar y usa una carga que te deje 2–3 repeticiones en reserva.</p>}
+{dayExercises.length>0&&<><p>Calienta antes de empezar y usa una carga que te deje 2–3 repeticiones en reserva.</p><article><strong>{completed} de {scheduledIds.size} series guardadas</strong><progress aria-label="Series guardadas" value={completed} max={scheduledIds.size} style={{width:'100%',accentColor:'#a044b5'}}/><button type="button" onClick={()=>void saveDay()}>Guardar entrenamiento del día</button></article></>}
 {dayExercises.map(({name,key,count,target,rest,seconds,perSide,optional})=>{const last=entries.filter(e=>e.kind==='set'&&e.exercise===(key??name)&&e.date<date).sort((a,b)=>b.date.localeCompare(a.date)||(b.set??0)-(a.set??0))[0];return <article key={name}>
   <h3>{name}</h3>{last&&<p>Última sesión ({last.date}): {seconds?last.seconds+' s':Number((last.kg/LB_TO_KG).toFixed(2))+' lb × '+last.reps+' reps'}</p>}
   <p>{count} × {target} {seconds?'s':'reps'}{perSide?' por lado':''} · descanso {rest}{optional?' · opcional':''}</p>
@@ -100,19 +117,14 @@ return <main><header className="hero"><div className="brand"><Icon name="heart"/
     const exercise=key??name;
     const id=date+'-'+exercise+'-'+(i+1);
     const prev=entries.find(e=>e.id===id);
-    return <form key={id} className="set" onSubmit={event=>{
-      event.preventDefault();
-      const f=new FormData(event.currentTarget);
-      if(!date)return;
-      const entry={id,date,kind:'set' as const,exercise,set:i+1,kg:seconds?0:Number(f.get('lb'))*LB_TO_KG};
-      void save(seconds?{...entry,seconds:Number(f.get('seconds'))}:{...entry,reps:Number(f.get('reps'))});
-    }}>
+    return <form key={id} className="set" data-id={id} data-exercise={exercise} data-set={i+1} onChange={()=>setDirty(old=>({...old,[id]:true}))} onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node|null))void saveSeries(event.currentTarget);}} onSubmit={event=>{event.preventDefault();void saveSeries(event.currentTarget);}}>
       <span>S{i+1}</span>
       {seconds?<span aria-hidden="true"/>:<input aria-label="Libras" name="lb" type="number" min="0" step="any" placeholder="lb" defaultValue={prev?Number((prev.kg/LB_TO_KG).toFixed(2)):undefined} required/>}
       {seconds?<input aria-label={perSide?'Segundos por lado':'Segundos'} name="seconds" type="number" min="1" max="600" placeholder="s" defaultValue={prev?.seconds} required/>:<input aria-label={perSide?'Repeticiones por lado':'Repeticiones'} name="reps" type="number" min="1" max="100" placeholder="reps" defaultValue={prev?.reps} required/>}
-      <button aria-label={'Guardar serie '+(i+1)+' de '+name}>✓</button>
+      <button aria-label={'Guardar serie '+(i+1)+' de '+name} style={{color:prev&&!dirty[id]?'#16803c':undefined}}>{prev&&!dirty[id]?'✓':'Guardar'}</button>
     </form>
   })}
 </article>})}
-{previousSets.length>0&&<details><summary>Otras series guardadas para esta fecha</summary><ul>{previousSets.map(e=><li key={e.id}>{exerciseLabel[e.exercise??'']??e.exercise} · S{e.set} · {e.seconds===undefined?Number((e.kg/LB_TO_KG).toFixed(2))+' lb × '+e.reps+' reps':e.seconds+' s'}</li>)}</ul></details>}</>}</>}<p role="status">{error}</p><footer>Datos locales · Sin sincronización en nube todavía<br/><small>MyFit Life v0.3.5 · Progreso de entrenamiento</small></footer><nav className="bottom-nav" aria-label="Navegación principal">{([[-1,'home','Inicio'],[3,'gym','Entrenar'],[8,'food','Comidas'],[7,'chart','Progreso']] as const).map(([p,icon,label])=><button key={p} aria-current={(p===3?page>=0&&page<=6:page===p)?'page':undefined} onClick={()=>navigate(p===3?((new Date().getDay()+6)%7):p)}><span><ClayIcon name={icon}/></span>{label}</button>)}</nav></main>}
+{dayExercises.length>0&&<button type="button" onClick={()=>void saveDay()}>Guardar entrenamiento del día</button>}
+{previousSets.length>0&&<details><summary>Otras series guardadas para esta fecha</summary><ul>{previousSets.map(e=><li key={e.id}>{exerciseLabel[e.exercise??'']??e.exercise} · S{e.set} · {e.seconds===undefined?Number((e.kg/LB_TO_KG).toFixed(2))+' lb × '+e.reps+' reps':e.seconds+' s'}</li>)}</ul></details>}</>}</>}<p role="status">{error}</p><footer>Datos locales · Sin sincronización en nube todavía<br/><small>MyFit Life v0.3.6 · Guardado diario</small></footer><nav className="bottom-nav" aria-label="Navegación principal">{([[-1,'home','Inicio'],[3,'gym','Entrenar'],[8,'food','Comidas'],[7,'chart','Progreso']] as const).map(([p,icon,label])=><button key={p} aria-current={(p===3?page>=0&&page<=6:page===p)?'page':undefined} onClick={()=>navigate(p===3?((new Date().getDay()+6)%7):p)}><span><ClayIcon name={icon}/></span>{label}</button>)}</nav></main>}
 createRoot(document.getElementById('root')!).render(<App/>);
