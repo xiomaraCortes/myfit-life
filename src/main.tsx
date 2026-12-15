@@ -96,7 +96,7 @@ function readSet(form:HTMLFormElement):Entry|null{
 }
 async function saveSeries(form:HTMLFormElement){
  const e=readSet(form);if(!e)return;
- try{await db.entries.put(e);await refresh();setDirty(old=>({...old,[e.id]:false}));setError('Serie guardada en este dispositivo.');}catch{setError('No se pudo guardar la serie.');}
+ try{await db.entries.put(e);await refresh();setDirty(old=>({...old,[e.id]:false}));setError('Guardado en este dispositivo.');}catch{setError('No se pudo guardar la serie.');}
 }
 async function saveDay(){
  const forms=Array.from(document.querySelectorAll<HTMLFormElement>('form.set[data-id]'));
