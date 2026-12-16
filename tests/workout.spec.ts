@@ -90,3 +90,31 @@ test('Monday has three sets per exercise and one fixed save button', async ({pag
  await expect(cards.first().getByLabel('Libras').first()).toHaveValue('45');
  await expect(page.getByText('1 de 18 series guardadas')).toBeVisible();
 });
+
+test('single daily progress follows saved series and reaches completion', async ({page})=>{
+ await page.goto('/myfit-life/');
+ await page.getByRole('button',{name:/Lunes.*Tren superior/}).click();
+ const progress=page.getByRole('progressbar');
+ await expect(progress).toHaveCount(1);
+ await expect(progress).toHaveAttribute('value','0');
+ await expect(page.locator('.exercise-card progress')).toHaveCount(0);
+ await expect(page.locator('.floating-save-icon')).toHaveCSS('width','52px');
+ await expect(page.locator('.floating-save-icon svg')).toHaveCSS('width','26px');
+ expect(await page.locator('.daily-progress').evaluate(el=>{const cards=document.querySelectorAll('.exercise-card');return Boolean(cards[cards.length-1].compareDocumentPosition(el)&Node.DOCUMENT_POSITION_FOLLOWING);})).toBe(true);
+ const forms=page.locator('form.set');
+ const save=page.getByRole('button',{name:'Guardar entrenamiento del día'});
+ for(const form of (await forms.all()).slice(0,6)){await form.getByLabel('Libras').fill('45');await form.getByLabel('Repeticiones').fill('12');}
+ await save.click();
+ await expect(progress).toHaveAttribute('value','6');
+ await expect(page.locator('.daily-progress')).toContainText('33%');
+ await save.click();
+ await expect(progress).toHaveAttribute('value','6');
+ for(const form of (await forms.all()).slice(6)){await form.getByLabel('Libras').fill('45');await form.getByLabel('Repeticiones').fill('12');}
+ await save.click();
+ await expect(progress).toHaveAttribute('value','18');
+ await expect(page.locator('.daily-progress')).toContainText('100%');
+ await expect(page.getByText('¡Entrenamiento completado! 🎉')).toBeVisible();
+ await page.reload();
+ await page.getByRole('button',{name:/Lunes.*Tren superior/}).click();
+ await expect(progress).toHaveAttribute('value','18');
+});
