@@ -21,8 +21,8 @@ test('records pounds and restores pounds after reload', async ({page}) => {
   const hip=page.locator('article').filter({has:page.getByRole('heading',{name:'Hip thrust en máquina'})});
   await hip.getByLabel('Libras').first().fill('60');
   await hip.getByLabel('Repeticiones').first().fill('10');
-  await hip.getByRole('button',{name:'Guardar serie 1 de Hip thrust en máquina'}).click();
-  await expect(page.getByRole('status')).toHaveText('Guardado en este dispositivo.');
+  await page.getByRole('button',{name:'Guardar entrenamiento del día'}).click();
+  await expect(page.getByRole('status')).toContainText('Entrenamiento guardado:');
   await page.reload();
   await page.getByRole('button',{name:/Domingo.*Glúteos/}).click();
   await expect(hip.getByLabel('Libras').first()).toHaveValue('60');
@@ -59,10 +59,34 @@ test('records plank duration in seconds instead of repetitions', async ({page}) 
   const plank=page.locator('article').filter({has:page.getByRole('heading',{name:'Plancha lateral',exact:true})});
   await expect(plank.getByLabel('Libras')).toHaveCount(0);
   await plank.getByLabel('Segundos por lado').first().fill('30');
-  await plank.getByRole('button',{name:'Guardar serie 1 de Plancha lateral'}).click();
-  await expect(page.getByRole('status')).toHaveText('Guardado en este dispositivo.');
+  await page.getByRole('button',{name:'Guardar entrenamiento del día'}).click();
+  await expect(page.getByRole('status')).toContainText('Entrenamiento guardado:');
   await page.reload();
   await page.getByRole('button',{name:/Sábado.*Abdomen y core/}).click();
   await expect(plank.getByLabel('Segundos por lado').first()).toHaveValue('30');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+});
+
+test('Monday has three sets per exercise and one fixed save button', async ({page})=>{
+ await page.goto('/myfit-life/');
+ await page.getByRole('button',{name:/Lunes.*Tren superior/}).click();
+ const cards=page.locator('.exercise-card');
+ await expect(cards).toHaveCount(6);
+ for(const card of await cards.all())await expect(card.locator('form.set')).toHaveCount(3);
+ const save=page.getByRole('button',{name:'Guardar entrenamiento del día'});
+ await expect(save).toHaveCount(1);
+ await expect(page.getByRole('button',{name:/Guardar serie|Guardar ejercicio/})).toHaveCount(0);
+ await expect(save).toHaveCSS('position','fixed');
+ await cards.first().getByLabel('Libras').first().fill('45');
+ await cards.first().getByLabel('Repeticiones').first().fill('12');
+ await page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));
+ await expect(save).toBeInViewport();
+ await save.click();
+ await expect(page.getByRole('status')).toContainText('1 de 18 series');
+ await save.click();
+ await expect(page.getByRole('status')).toContainText('1 de 18 series');
+ await page.reload();
+ await page.getByRole('button',{name:/Lunes.*Tren superior/}).click();
+ await expect(cards.first().getByLabel('Libras').first()).toHaveValue('45');
+ await expect(page.getByText('1 de 18 series guardadas')).toBeVisible();
 });
