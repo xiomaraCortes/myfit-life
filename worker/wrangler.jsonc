@@ -1,0 +1,11 @@
+{
+  "name": "myfit-life-notifications",
+  "main": "index.js",
+  "compatibility_date": "2026-12-16",
+  "kv_namespaces": [
+    {
+      "binding": "SUBSCRIPTIONS",
+      "id": "aab3e45b57ec4ad5a58a4f2787f687db"
+    }
+  ]
+}
