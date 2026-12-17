@@ -12,5 +12,15 @@ test('authorization fails closed',async()=>{assert.equal((await post('/subscribe
 test('invalid endpoint and keys',async()=>{assert.equal((await post('/subscribe',{...data,endpoint:'https://web.push.apple.com.evil.test/x'})).status,400);assert.equal((await post('/subscribe',{...data,keys:{}})).status,400);});
 test('register twice and remove',async()=>{records.clear();assert.equal((await post('/subscribe')).status,200);assert.equal((await post('/subscribe')).status,200);assert.equal(records.size,1);assert.equal((await post('/unsubscribe')).status,200);assert.equal(records.size,0);});
 test('CORS',async()=>{assert.equal((await call('/config','GET',env,{Origin:'https://evil.test'})).status,403);const r=await call('/subscribe','OPTIONS',env,{Origin:'https://xiomaracortes.github.io'});assert.equal(r.status,204);assert.equal(r.headers.get('Access-Control-Allow-Origin'),'https://xiomaracortes.github.io');});
-test('notify remains disabled',async()=>assert.equal((await call('/notify','POST')).status,503));
+test('notify rejects unauthorized callers and missing configuration',async()=>{
+ assert.equal((await call('/notify','POST')).status,401);
+ assert.equal((await call('/notify','POST',{...env,DEPLOY_TOKEN:'deploy-test'},{Authorization:'Bearer deploy-test'})).status,503);
+});
+test('notify validates release and handles empty list',async()=>{
+ const e={...env,DEPLOY_TOKEN:'deploy-test',VAPID_PUBLIC_KEY:'test',VAPID_PRIVATE_KEY:'test',VAPID_SUBJECT:'mailto:test@example.test',SUBSCRIPTIONS:{list:async()=>({keys:[],list_complete:true})}};
+ const headers={Authorization:'Bearer deploy-test','Content-Type':'application/json'};
+ assert.equal((await call('/notify','POST',e,headers,JSON.stringify({release:'bad release'}))).status,400);
+ const r=await call('/notify','POST',e,headers,JSON.stringify({release:'abc123'}));
+ assert.equal(r.status,200);assert.deepEqual(await r.json(),{accepted:0,expired:0,failed:0});
+});
 test('unknown route',async()=>assert.equal((await call('/unknown')).status,404));
