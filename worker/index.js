@@ -1,4 +1,5 @@
-const VERSION = "0.3.0";
+import { buildPushPayload } from "@block65/webcrypto-web-push";
+const VERSION = "0.4.0";
 const ORIGIN = "https://xiomaracortes.github.io";
 const allowed = new Set(["web.push.apple.com","fcm.googleapis.com","updates.push.services.mozilla.com"]);
 function json(data,status=200){return Response.json(data,{status,headers:{"Cache-Control":"no-store","Access-Control-Allow-Origin":ORIGIN,"Vary":"Origin"}});}
@@ -35,6 +36,29 @@ async function subscription(request,env,remove){
  return json({status:"SAVED"});
  }catch{return json({error:"Storage unavailable"},503);}
 }
+async function notify(request,env){
+ if(!await authorized(request,env.DEPLOY_TOKEN))return json({error:"Unauthorized"},401);
+ if(!env.VAPID_PUBLIC_KEY||!env.VAPID_PRIVATE_KEY||!env.VAPID_SUBJECT)return json({error:"Setup pending"},503);
+ let data;try{data=await body(request);}catch{return json({error:"Invalid JSON body"},400);}
+ if(typeof data?.release!=="string"||!/^[a-zA-Z0-9._-]{1,64}$/.test(data.release))return json({error:"Invalid release"},400);
+ const result={accepted:0,expired:0,failed:0};
+ try{
+ const page=await env.SUBSCRIPTIONS.list({prefix:"subscription:",limit:10});
+ if(!page.list_complete)return json({error:"Subscription limit exceeded"},503);
+ for(const key of page.keys){
+ try{
+ const sub=await env.SUBSCRIPTIONS.get(key.name,"json");
+ if(!endpointValid(sub?.endpoint)||!keyValid(sub.keys?.p256dh,65)||!keyValid(sub.keys?.auth,16)){result.failed++;continue;}
+ const payload=await buildPushPayload({data:{title:"MyFit Life",body:"¡Nueva actualización disponible!",url:"https://xiomaracortes.github.io/myfit-life/",tag:"release-"+data.release},options:{ttl:3600}}, {...sub,expirationTime:null},{subject:env.VAPID_SUBJECT,publicKey:env.VAPID_PUBLIC_KEY,privateKey:env.VAPID_PRIVATE_KEY});
+ const response=await fetch(sub.endpoint,{...payload,redirect:"error"});
+ if(response.ok)result.accepted++;
+ else if(response.status===404||response.status===410){await env.SUBSCRIPTIONS.delete(key.name);result.expired++;}
+ else result.failed++;
+ }catch{result.failed++;}
+ }
+ return json(result,result.failed?502:200);
+ }catch{return json({error:"Storage unavailable"},503);}
+}
 export default {async fetch(request,env){
  const origin=request.headers.get("Origin");
  if(origin && origin!==ORIGIN)return json({error:"Origin not allowed"},403);
@@ -45,7 +69,7 @@ export default {async fetch(request,env){
  case "GET /config":return json({enabled:false,publicKey:env.VAPID_PUBLIC_KEY||null,status:"SETUP_PENDING"});
  case "POST /subscribe":return subscription(request,env,false);
  case "POST /unsubscribe":return subscription(request,env,true);
- case "POST /notify":return json({status:"SETUP_PENDING",message:"Notifications are not enabled yet"},503);
+ case "POST /notify":return notify(request,env);
  default:return json({error:"Route not found"},404);
  }
 }};
