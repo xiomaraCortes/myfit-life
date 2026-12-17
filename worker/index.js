@@ -41,17 +41,19 @@ async function notify(request,env){
  if(!env.VAPID_PUBLIC_KEY||!env.VAPID_PRIVATE_KEY||!env.VAPID_SUBJECT)return json({error:"Setup pending"},503);
  let data;try{data=await body(request);}catch{return json({error:"Invalid JSON body"},400);}
  if(typeof data?.release!=="string"||!/^[a-zA-Z0-9._-]{1,64}$/.test(data.release))return json({error:"Invalid release"},400);
- const result={accepted:0,expired:0,failed:0};
+ const result={accepted:0,expired:0,failed:0,skipped:0};
  try{
  const page=await env.SUBSCRIPTIONS.list({prefix:"subscription:",limit:10});
  if(!page.list_complete)return json({error:"Subscription limit exceeded"},503);
  for(const key of page.keys){
  try{
+ const marker="delivery:"+data.release+":"+key.name;
+ if(await env.SUBSCRIPTIONS.get(marker)){result.skipped++;continue;}
  const sub=await env.SUBSCRIPTIONS.get(key.name,"json");
  if(!endpointValid(sub?.endpoint)||!keyValid(sub.keys?.p256dh,65)||!keyValid(sub.keys?.auth,16)){result.failed++;continue;}
  const payload=await buildPushPayload({data:{title:"MyFit Life",body:"¡Nueva actualización disponible!",url:"https://xiomaracortes.github.io/myfit-life/",tag:"release-"+data.release},options:{ttl:3600}}, {...sub,expirationTime:null},{subject:env.VAPID_SUBJECT,publicKey:env.VAPID_PUBLIC_KEY,privateKey:env.VAPID_PRIVATE_KEY});
  const response=await fetch(sub.endpoint,{...payload,redirect:"error"});
- if(response.ok)result.accepted++;
+ if(response.ok){result.accepted++;await env.SUBSCRIPTIONS.put(marker,"1",{expirationTtl:604800});}
  else if(response.status===404||response.status===410){await env.SUBSCRIPTIONS.delete(key.name);result.expired++;}
  else result.failed++;
  }catch{result.failed++;}
@@ -66,7 +68,7 @@ export default {async fetch(request,env){
  switch(request.method+" "+new URL(request.url).pathname){
  case "GET /":return json({service:"myfit-life-notifications",version:VERSION,status:"UP"});
  case "GET /health":try{await env.SUBSCRIPTIONS.get("__healthcheck__");return json({status:"UP",components:{worker:"UP",kv:"UP"}});}catch{return json({status:"DOWN",components:{worker:"UP",kv:"DOWN"}},503);}
- case "GET /config":return json({enabled:false,publicKey:env.VAPID_PUBLIC_KEY||null,status:"SETUP_PENDING"});
+ case "GET /config":{const enabled=Boolean(env.VAPID_PUBLIC_KEY&&env.VAPID_PRIVATE_KEY&&env.VAPID_SUBJECT&&env.ENROLLMENT_TOKEN&&env.DEPLOY_TOKEN);return json({enabled,publicKey:env.VAPID_PUBLIC_KEY||null,status:enabled?"READY":"SETUP_PENDING"});}
  case "POST /subscribe":return subscription(request,env,false);
  case "POST /unsubscribe":return subscription(request,env,true);
  case "POST /notify":return notify(request,env);
