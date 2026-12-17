@@ -21,6 +21,6 @@ test('notify validates release and handles empty list',async()=>{
  const headers={Authorization:'Bearer deploy-test','Content-Type':'application/json'};
  assert.equal((await call('/notify','POST',e,headers,JSON.stringify({release:'bad release'}))).status,400);
  const r=await call('/notify','POST',e,headers,JSON.stringify({release:'abc123'}));
- assert.equal(r.status,200);assert.deepEqual(await r.json(),{accepted:0,expired:0,failed:0});
+ assert.equal(r.status,200);assert.deepEqual(await r.json(),{accepted:0,expired:0,failed:0,skipped:0});
 });
 test('unknown route',async()=>assert.equal((await call('/unknown')).status,404));
