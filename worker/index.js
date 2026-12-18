@@ -38,6 +38,16 @@ async function subscription(request,env,remove){
 }
 const knownPushReasons=new Set(["BadTtl","BadUrgency","BadWebPushRequest","BadWebPushTopic","VapidPkHashMismatch","IdleTimeout","BadAuthorizationHeader","BadJwtToken","BadVapidPublicKey","BadPath","MethodNotAllowed","PayloadTooLarge","TooManyRequests","InternalServerError","ServiceUnavailable","Shutdown"]);
 const knownErrorNames=new Set(["Error","TypeError","DataError","OperationError","InvalidAccessError","NotSupportedError","SyntaxError","AbortError","QuotaExceededError","NetworkError"]);
+function requestErrorCategory(error){
+ const message=typeof error?.message==='string'?error.message.toLowerCase():'';
+ if(/redirect/.test(message))return 'redirect';
+ if(/content.length|header/.test(message))return 'headers';
+ if(/http method|request method|invalid method/.test(message))return 'method';
+ if(/body|buffer|stream/.test(message))return 'body';
+ if(/dns|resolve host|tls|ssl|certificate|network|connection|socket|timeout|fetch api cannot load|fetch failed/.test(message))return 'connection';
+ if(/unsupported|not implemented/.test(message))return 'unsupported';
+ return 'unclassified';
+}
 function reportFailure(diagnostics,detail){
  diagnostics.push(detail);
  console.warn("web-push delivery diagnostic",JSON.stringify(detail));
@@ -67,12 +77,18 @@ async function notify(request,env){
  if(!endpointValid(sub?.endpoint)||!keyValid(sub.keys?.p256dh,65)||!keyValid(sub.keys?.auth,16)){result.failed++;reportFailure(diagnostics,{stage:'subscription_validation'});continue;}
  stage='payload_build';
  const payload=await buildPushPayload({data:{title:"MyFit Life",body:"¡Nueva actualización disponible!",url:"https://xiomaracortes.github.io/myfit-life/",tag:"release-"+data.release},options:{ttl:3600}}, {...sub,expirationTime:null},{subject:env.VAPID_SUBJECT,publicKey:env.VAPID_PUBLIC_KEY,privateKey:env.VAPID_PRIVATE_KEY});
+ stage='request_init';
+ const headers=new Headers(payload.headers);
+ // Workers calculate Content-Length from the fixed-length request body.
+ headers.delete('content-length');
+ const request=new Request(sub.endpoint,{method:'POST',headers,body:new Uint8Array(payload.body).buffer,redirect:'manual'});
  stage='provider_request';
- const response=await fetch(sub.endpoint,{...payload,redirect:"error"});
+ // Never follow redirects from push providers, even to another allowlisted host.
+ const response=await fetch(request);
  if(response.ok){result.accepted++;stage='delivery_marker';await env.SUBSCRIPTIONS.put(marker,"1",{expirationTtl:604800});}
  else if(response.status===404||response.status===410){stage='subscription_cleanup';await env.SUBSCRIPTIONS.delete(key.name);result.expired++;}
  else {result.failed++;const reason=await providerReason(response);reportFailure(diagnostics,{stage:'provider_response',status:response.status,...(reason?{reason}:{})});}
- }catch(error){result.failed++;reportFailure(diagnostics,{stage,error:knownErrorNames.has(error?.name)?error.name:'UnknownError'});}
+ }catch(error){result.failed++;reportFailure(diagnostics,{stage,error:knownErrorNames.has(error?.name)?error.name:'UnknownError',...(['request_init','provider_request'].includes(stage)?{category:requestErrorCategory(error)}:{})});}
  }
  return json(result.failed?{...result,diagnostics}:result,result.failed?502:200);
  }catch{return json({error:"Storage unavailable"},503);}
