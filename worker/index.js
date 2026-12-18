@@ -36,29 +36,45 @@ async function subscription(request,env,remove){
  return json({status:"SAVED"});
  }catch{return json({error:"Storage unavailable"},503);}
 }
+const knownPushReasons=new Set(["BadTtl","BadUrgency","BadWebPushRequest","BadWebPushTopic","VapidPkHashMismatch","IdleTimeout","BadAuthorizationHeader","BadJwtToken","BadVapidPublicKey","BadPath","MethodNotAllowed","PayloadTooLarge","TooManyRequests","InternalServerError","ServiceUnavailable","Shutdown"]);
+const knownErrorNames=new Set(["Error","TypeError","DataError","OperationError","InvalidAccessError","NotSupportedError","SyntaxError","AbortError","QuotaExceededError","NetworkError"]);
+function reportFailure(diagnostics,detail){
+ diagnostics.push(detail);
+ console.warn("web-push delivery diagnostic",JSON.stringify(detail));
+}
+async function providerReason(response){
+ try{
+ const value=(await response.json())?.reason;
+ return knownPushReasons.has(value)?value:null;
+ }catch{return null;}
+}
 async function notify(request,env){
  if(!await authorized(request,env.DEPLOY_TOKEN))return json({error:"Unauthorized"},401);
  if(!env.VAPID_PUBLIC_KEY||!env.VAPID_PRIVATE_KEY||!env.VAPID_SUBJECT)return json({error:"Setup pending"},503);
  let data;try{data=await body(request);}catch{return json({error:"Invalid JSON body"},400);}
  if(typeof data?.release!=="string"||!/^[a-zA-Z0-9._-]{1,64}$/.test(data.release))return json({error:"Invalid release"},400);
  const result={accepted:0,expired:0,failed:0,skipped:0};
+ const diagnostics=[];
  try{
  const page=await env.SUBSCRIPTIONS.list({prefix:"subscription:",limit:10});
  if(!page.list_complete)return json({error:"Subscription limit exceeded"},503);
  for(const key of page.keys){
+ let stage='storage_read';
  try{
  const marker="delivery:"+data.release+":"+key.name;
  if(await env.SUBSCRIPTIONS.get(marker)){result.skipped++;continue;}
  const sub=await env.SUBSCRIPTIONS.get(key.name,"json");
- if(!endpointValid(sub?.endpoint)||!keyValid(sub.keys?.p256dh,65)||!keyValid(sub.keys?.auth,16)){result.failed++;continue;}
+ if(!endpointValid(sub?.endpoint)||!keyValid(sub.keys?.p256dh,65)||!keyValid(sub.keys?.auth,16)){result.failed++;reportFailure(diagnostics,{stage:'subscription_validation'});continue;}
+ stage='payload_build';
  const payload=await buildPushPayload({data:{title:"MyFit Life",body:"¡Nueva actualización disponible!",url:"https://xiomaracortes.github.io/myfit-life/",tag:"release-"+data.release},options:{ttl:3600}}, {...sub,expirationTime:null},{subject:env.VAPID_SUBJECT,publicKey:env.VAPID_PUBLIC_KEY,privateKey:env.VAPID_PRIVATE_KEY});
+ stage='provider_request';
  const response=await fetch(sub.endpoint,{...payload,redirect:"error"});
- if(response.ok){result.accepted++;await env.SUBSCRIPTIONS.put(marker,"1",{expirationTtl:604800});}
- else if(response.status===404||response.status===410){await env.SUBSCRIPTIONS.delete(key.name);result.expired++;}
- else result.failed++;
- }catch{result.failed++;}
+ if(response.ok){result.accepted++;stage='delivery_marker';await env.SUBSCRIPTIONS.put(marker,"1",{expirationTtl:604800});}
+ else if(response.status===404||response.status===410){stage='subscription_cleanup';await env.SUBSCRIPTIONS.delete(key.name);result.expired++;}
+ else {result.failed++;const reason=await providerReason(response);reportFailure(diagnostics,{stage:'provider_response',status:response.status,...(reason?{reason}:{})});}
+ }catch(error){result.failed++;reportFailure(diagnostics,{stage,error:knownErrorNames.has(error?.name)?error.name:'UnknownError'});}
  }
- return json(result,result.failed?502:200);
+ return json(result.failed?{...result,diagnostics}:result,result.failed?502:200);
  }catch{return json({error:"Storage unavailable"},503);}
 }
 export default {async fetch(request,env){
