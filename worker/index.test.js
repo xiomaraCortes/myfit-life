@@ -41,12 +41,16 @@ async function deliveryFixture(){
 const deliver=e=>call('/notify','POST',e,{'Content-Type':'application/json',Authorization:'Bearer deploy-test'},JSON.stringify({release:'test-release'}));
 test('notify signs and encrypts a real payload and records accepted delivery',async t=>{
  const {e,subscription,values}=await deliveryFixture();
- const mock=t.mock.method(globalThis,'fetch',async(endpoint,request)=>{
-  assert.equal(endpoint,subscription.endpoint);
-  assert.equal(request.method.toUpperCase(),'POST');
-  assert.match(request.headers.authorization,/^vapid t=/);
-  assert.equal(request.headers['content-encoding'],'aes128gcm');
-  assert.ok(request.body.byteLength>0&&request.body.byteLength<=4096);
+ const mock=t.mock.method(globalThis,'fetch',async(request)=>{
+  assert.ok(request instanceof Request);
+  assert.equal(request.url,subscription.endpoint);
+  assert.equal(request.method,'POST');
+  assert.equal(request.redirect,'manual');
+  assert.match(request.headers.get('authorization'),/^vapid t=/);
+  assert.equal(request.headers.get('content-encoding'),'aes128gcm');
+  assert.equal(request.headers.has('content-length'),false);
+  const bytes=await request.arrayBuffer();
+  assert.ok(bytes.byteLength>0&&bytes.byteLength<=4096);
   return new Response(null,{status:201});
  });
  const response=await deliver(e);
@@ -79,4 +83,25 @@ test('invalid VAPID private key identifies payload build failure without exposin
  assert.equal(data.diagnostics[0].stage,'payload_build');
  assert.equal(fetchMock.mock.callCount(),0);
  assert.ok(!JSON.stringify(data).includes(e.VAPID_PRIVATE_KEY));
+});
+
+test('redirect response is reported without forwarding the signed request',async t=>{
+ const {e}=await deliveryFixture();
+ const mock=t.mock.method(globalThis,'fetch',async request=>{
+  assert.equal(request.redirect,'manual');
+  return new Response(null,{status:307,headers:{Location:'https://example.test/do-not-follow'}});
+ });
+ const response=await deliver(e);
+ assert.equal(response.status,502);
+ assert.deepEqual((await response.json()).diagnostics,[{stage:'provider_response',status:307}]);
+ assert.equal(mock.mock.callCount(),1);
+});
+test('transport TypeError is categorized without logging its message',async t=>{
+ const {e}=await deliveryFixture();
+ t.mock.method(globalThis,'fetch',async()=>{throw new TypeError('Network connection lost: test-only-private-endpoint');});
+ const response=await deliver(e);
+ assert.equal(response.status,502);
+ const data=await response.json();
+ assert.deepEqual(data.diagnostics,[{stage:'provider_request',error:'TypeError',category:'connection'}]);
+ assert.ok(!JSON.stringify(data).includes('test-only-private-endpoint'));
 });
