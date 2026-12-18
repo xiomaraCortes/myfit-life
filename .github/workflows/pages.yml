@@ -35,3 +35,15 @@ jobs:
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v4
+      - name: Notify successful publication
+        if: success()
+        env:
+          DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
+          RELEASE: ${{ github.sha }}
+        run: |
+          test -n "$DEPLOY_TOKEN"
+          curl --fail --silent --show-error --max-time 60 \
+            -X POST https://myfit-life-notifications.xiomaracortes0.workers.dev/notify \
+            -H "Authorization: Bearer $DEPLOY_TOKEN" \
+            -H "Content-Type: application/json" \
+            --data "{\"release\":\"$RELEASE\"}"
