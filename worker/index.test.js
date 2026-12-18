@@ -24,3 +24,59 @@ test('notify validates release and handles empty list',async()=>{
  assert.equal(r.status,200);assert.deepEqual(await r.json(),{accepted:0,expired:0,failed:0,skipped:0});
 });
 test('unknown route',async()=>assert.equal((await call('/unknown')).status,404));
+
+async function deliveryFixture(){
+ const vapid=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
+ const receiver=await crypto.subtle.generateKey({name:'ECDH',namedCurve:'P-256'},true,['deriveBits']);
+ const toRaw=async key=>Buffer.from(await crypto.subtle.exportKey('raw',key)).toString('base64url');
+ const subscription={endpoint:'https://web.push.apple.com/test-only-private-endpoint',keys:{p256dh:await toRaw(receiver.publicKey),auth:Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString('base64url')}};
+ const values=new Map([['subscription:test',JSON.stringify(subscription)]]);
+ const e={DEPLOY_TOKEN:'deploy-test',VAPID_PUBLIC_KEY:await toRaw(vapid.publicKey),VAPID_PRIVATE_KEY:(await crypto.subtle.exportKey('jwk',vapid.privateKey)).d,VAPID_SUBJECT:'mailto:test@example.test',SUBSCRIPTIONS:{
+ list:async()=>({keys:[{name:'subscription:test'}],list_complete:true}),
+ get:async(k,format)=>format==='json'?JSON.parse(values.get(k)??'null'):values.get(k),
+ put:async(k,v)=>values.set(k,v),delete:async k=>values.delete(k)
+ }};
+ return {e,subscription,values};
+}
+const deliver=e=>call('/notify','POST',e,{'Content-Type':'application/json',Authorization:'Bearer deploy-test'},JSON.stringify({release:'test-release'}));
+test('notify signs and encrypts a real payload and records accepted delivery',async t=>{
+ const {e,subscription,values}=await deliveryFixture();
+ const mock=t.mock.method(globalThis,'fetch',async(endpoint,request)=>{
+  assert.equal(endpoint,subscription.endpoint);
+  assert.equal(request.method.toUpperCase(),'POST');
+  assert.match(request.headers.authorization,/^vapid t=/);
+  assert.equal(request.headers['content-encoding'],'aes128gcm');
+  assert.ok(request.body.byteLength>0&&request.body.byteLength<=4096);
+  return new Response(null,{status:201});
+ });
+ const response=await deliver(e);
+ assert.equal(response.status,200);
+ assert.deepEqual(await response.json(),{accepted:1,expired:0,failed:0,skipped:0});
+ assert.equal(mock.mock.callCount(),1);
+ assert.equal(values.get('delivery:test-release:subscription:test'),'1');
+});
+test('provider error exposes only allowlisted diagnostics, not credentials or endpoint',async t=>{
+ const {e}=await deliveryFixture();
+ t.mock.method(globalThis,'fetch',async()=>Response.json({reason:'BadJwtToken',privateData:'do-not-log'},{status:403}));
+ const response=await deliver(e);
+ assert.equal(response.status,502);
+ assert.deepEqual(await response.json(),{accepted:0,expired:0,failed:1,skipped:0,diagnostics:[{stage:'provider_response',status:403,reason:'BadJwtToken'}]});
+});
+test('unknown provider reason is not echoed',async t=>{
+ const {e}=await deliveryFixture();
+ t.mock.method(globalThis,'fetch',async()=>Response.json({reason:'private-unknown-value'},{status:400}));
+ const response=await deliver(e);
+ assert.equal(response.status,502);
+ assert.deepEqual((await response.json()).diagnostics,[{stage:'provider_response',status:400}]);
+});
+test('invalid VAPID private key identifies payload build failure without exposing key',async t=>{
+ const {e}=await deliveryFixture();
+ e.VAPID_PRIVATE_KEY='invalid-test-key';
+ const fetchMock=t.mock.method(globalThis,'fetch',async()=>new Response(null,{status:201}));
+ const response=await deliver(e);
+ assert.equal(response.status,502);
+ const data=await response.json();
+ assert.equal(data.diagnostics[0].stage,'payload_build');
+ assert.equal(fetchMock.mock.callCount(),0);
+ assert.ok(!JSON.stringify(data).includes(e.VAPID_PRIVATE_KEY));
+});
