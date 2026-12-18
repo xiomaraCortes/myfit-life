@@ -1,0 +1,22 @@
+name: Notifications Worker Tests
+on:
+  push:
+    paths:
+      - 'worker/**'
+      - '.github/workflows/notifications-test.yml'
+  pull_request:
+    paths:
+      - 'worker/**'
+      - '.github/workflows/notifications-test.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - run: npm install --prefix worker --no-audit --no-fund
+      - run: node --test worker/index.test.js
